@@ -1,8 +1,16 @@
 from contextlib import contextmanager
+import json
 import os
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+from fare import analyze_trips_fares, predict_exit_fare
+from metro_graph import (
+    compute_station_pass_stats,
+    find_fastest_route,
+    parse_transfer_text,
+)
 
 # 默认使用独立测试库，正式上线时可通过环境变量 SUBWAY_DB_PATH=subway.db 或直接改此处切换
 TEST_DB_NAME = "subway_test.db"
@@ -10,10 +18,17 @@ PROD_DB_NAME = "subway.db"
 DB_NAME = os.getenv("SUBWAY_DB_PATH", TEST_DB_NAME)
 
 
+def _resolve_db_path(db_path: Optional[str] = None) -> str:
+    """动态解析数据库路径：显式传参优先，其次读取环境变量 SUBWAY_DB_PATH，最后回退 DB_NAME。"""
+    if db_path is not None:
+        return db_path
+    return os.getenv("SUBWAY_DB_PATH", DB_NAME)
+
+
 @contextmanager
-def get_connection(db_path: str = DB_NAME) -> Iterator[sqlite3.Connection]:
+def get_connection(db_path: Optional[str] = None) -> Iterator[sqlite3.Connection]:
     """获取 SQLite 连接，启用 Row 字典访问并在退出时自动提交与关闭连接。"""
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(_resolve_db_path(db_path))
     conn.row_factory = sqlite3.Row
     try:
         yield conn
@@ -25,13 +40,14 @@ def get_connection(db_path: str = DB_NAME) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def init_db(db_path: str = DB_NAME) -> None:
+def init_db(db_path: Optional[str] = None) -> None:
     """初始化数据库、trips 表及查询/去重索引，并兼容旧表字段平滑升级。"""
-    db_dir = os.path.dirname(os.path.abspath(db_path))
+    resolved = _resolve_db_path(db_path)
+    db_dir = os.path.dirname(os.path.abspath(resolved))
     if db_dir:
         os.makedirs(db_dir, exist_ok=True)
 
-    with get_connection(db_path) as conn:
+    with get_connection(resolved) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS trips (
@@ -44,6 +60,8 @@ def init_db(db_path: str = DB_NAME) -> None:
                 original_price REAL DEFAULT NULL,
                 discount REAL DEFAULT NULL,
                 transfer_stations TEXT DEFAULT NULL,
+                passed_stations TEXT DEFAULT NULL,
+                route_lines TEXT DEFAULT NULL,
                 status INTEGER NOT NULL DEFAULT 0
             )
             """
@@ -59,6 +77,10 @@ def init_db(db_path: str = DB_NAME) -> None:
             conn.execute("ALTER TABLE trips ADD COLUMN discount REAL DEFAULT NULL")
         if "transfer_stations" not in existing_cols:
             conn.execute("ALTER TABLE trips ADD COLUMN transfer_stations TEXT DEFAULT NULL")
+        if "passed_stations" not in existing_cols:
+            conn.execute("ALTER TABLE trips ADD COLUMN passed_stations TEXT DEFAULT NULL")
+        if "route_lines" not in existing_cols:
+            conn.execute("ALTER TABLE trips ADD COLUMN route_lines TEXT DEFAULT NULL")
         if "status" not in existing_cols:
             conn.execute("ALTER TABLE trips ADD COLUMN status INTEGER NOT NULL DEFAULT 1")
 
@@ -80,13 +102,14 @@ def init_db(db_path: str = DB_NAME) -> None:
         )
 
 
-def get_current_trip(db_path: str = DB_NAME) -> Optional[Dict[str, Any]]:
+def get_current_trip(db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """获取当前 status=0（行程中）的最新一条记录，不存在时返回 None。"""
     with get_connection(db_path) as conn:
         row = conn.execute(
             """
             SELECT id, entry_time, entry_station, exit_time, exit_station,
-                   amount, original_price, discount, transfer_stations, status
+                   amount, original_price, discount, transfer_stations,
+                   passed_stations, route_lines, status
             FROM trips
             WHERE status = 0
             ORDER BY id DESC
@@ -99,7 +122,7 @@ def get_current_trip(db_path: str = DB_NAME) -> Optional[Dict[str, Any]]:
 def get_route_history_amounts(
     entry_station: str,
     exit_station: str,
-    db_path: str = DB_NAME,
+    db_path: Optional[str] = None,
 ) -> List[float]:
     """
     查询历史已完成行程中，指定起点 -> 终点出现过的不同扣费金额（升序去重）。
@@ -186,7 +209,7 @@ def create_or_update_trip(
     amount: Optional[float] = None,
     transfer_stations: Optional[str] = None,
     status: Optional[int] = None,
-    db_path: str = DB_NAME,
+    db_path: Optional[str] = None,
 ) -> int:
     """
     插入新进站记录或更新出站结算记录：
@@ -230,6 +253,17 @@ def create_or_update_trip(
         if clean_transfers == "":
             clean_transfers = None
 
+        passed_stations_json: Optional[str] = None
+        route_lines_json: Optional[str] = None
+        if final_status == 1 and resolved_entry_station and exit_station:
+            via_list = parse_transfer_text(clean_transfers)
+            route = find_fastest_route(resolved_entry_station, exit_station, via_transfers=via_list)
+            if route["found"]:
+                passed_stations_json = json.dumps(route["stations"], ensure_ascii=False)
+                route_lines_json = json.dumps(route["lines"], ensure_ascii=False)
+                if clean_transfers is None and route["transfers"]:
+                    clean_transfers = "、".join(route["transfers"])
+
         original_price, discount = _infer_fare_and_discount(
             conn=conn,
             entry_station=resolved_entry_station,
@@ -247,6 +281,8 @@ def create_or_update_trip(
                 original_price = ?,
                 discount = ?,
                 transfer_stations = ?,
+                passed_stations = ?,
+                route_lines = ?,
                 status = ?
             WHERE id = ?
             """,
@@ -257,20 +293,28 @@ def create_or_update_trip(
                 original_price,
                 discount,
                 clean_transfers,
+                passed_stations_json,
+                route_lines_json,
                 final_status,
                 trip_id,
             ),
         )
-        return int(trip_id)
+
+    # 出站完成后，按广佛地铁月度累计优惠规则统一重算原价与优惠（同时避免异常输入误标省钱）
+    if final_status == 1:
+        recalculate_route_discounts(db_path)
+
+    return int(trip_id)
 
 
-def get_recent_trips(limit: int = 5, db_path: str = DB_NAME) -> List[Dict[str, Any]]:
+def get_recent_trips(limit: int = 5, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
     """获取最近已完成的行程记录（用于在页面底部核对历史记录）。"""
     with get_connection(db_path) as conn:
         rows = conn.execute(
             """
             SELECT id, entry_time, entry_station, exit_time, exit_station,
-                   amount, original_price, discount, transfer_stations, status
+                   amount, original_price, discount, transfer_stations,
+                   passed_stations, route_lines, status
             FROM trips
             WHERE status = 1
             ORDER BY entry_time DESC, id DESC
@@ -281,47 +325,126 @@ def get_recent_trips(limit: int = 5, db_path: str = DB_NAME) -> List[Dict[str, A
         return [dict(r) for r in rows]
 
 
-def recalculate_route_discounts(db_path: str = DB_NAME) -> int:
-    """
-    批量回填已完成行程的 original_price 与 discount：
-    以每条「起点 -> 终点」历史最高实付金额作为原价，计算每趟车省下的优惠金额。
-    返回更新的行数。
-    """
+def get_all_completed_trips(db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """按时间正序获取全部已完成行程，供路线推演与月度优惠计算使用。"""
     with get_connection(db_path) as conn:
-        cursor = conn.execute(
+        rows = conn.execute(
             """
-            UPDATE trips
-            SET original_price = (
-                    SELECT ROUND(MAX(t2.amount), 2)
-                    FROM trips t2
-                    WHERE t2.status = 1
-                      AND t2.entry_station = trips.entry_station
-                      AND t2.exit_station = trips.exit_station
-                      AND t2.amount IS NOT NULL
-                ),
-                discount = ROUND(
-                    (
-                        SELECT MAX(t2.amount)
-                        FROM trips t2
-                        WHERE t2.status = 1
-                          AND t2.entry_station = trips.entry_station
-                          AND t2.exit_station = trips.exit_station
-                          AND t2.amount IS NOT NULL
-                    ) - trips.amount,
-                    2
-                )
+            SELECT id, entry_time, entry_station, exit_time, exit_station,
+                   amount, original_price, discount, transfer_stations,
+                   passed_stations, route_lines, status
+            FROM trips
+            WHERE status = 1
+            ORDER BY entry_time ASC, id ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def backfill_trip_routes(db_path: Optional[str] = None, force: bool = False) -> int:
+    """
+    为历史已完成行程批量推演并回填 passed_stations、route_lines（及原为空的 transfer_stations）。
+    - force=False 时仅处理 passed_stations 为空的记录；
+    - force=True 时全量重算；
+    - 若行程已有手动填写的 transfer_stations，严格尊重原换乘站做切片推演。
+    返回成功回填的行数。
+    """
+    init_db(db_path)
+    condition = "" if force else "AND (passed_stations IS NULL OR passed_stations = '')"
+
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id, entry_station, exit_station, transfer_stations
+            FROM trips
             WHERE status = 1
               AND entry_station IS NOT NULL
               AND exit_station IS NOT NULL
-              AND amount IS NOT NULL
+              {condition}
+            ORDER BY id ASC
             """
-        )
-        return cursor.rowcount
+        ).fetchall()
+
+        updated = 0
+        cursor = conn.cursor()
+        for row in rows:
+            existing_transfers = (row["transfer_stations"] or "").strip()
+            via_list = parse_transfer_text(existing_transfers)
+            route = find_fastest_route(
+                row["entry_station"],
+                row["exit_station"],
+                via_transfers=via_list,
+            )
+            if not route["found"]:
+                continue
+
+            passed_json = json.dumps(route["stations"], ensure_ascii=False)
+            lines_json = json.dumps(route["lines"], ensure_ascii=False)
+            final_transfers = (
+                existing_transfers
+                if existing_transfers
+                else ("、".join(route["transfers"]) if route["transfers"] else None)
+            )
+
+            cursor.execute(
+                """
+                UPDATE trips
+                SET passed_stations = ?,
+                    route_lines = ?,
+                    transfer_stations = ?
+                WHERE id = ?
+                """,
+                (passed_json, lines_json, final_transfers, row["id"]),
+            )
+            updated += cursor.rowcount
+
+    return updated
+
+
+def recalculate_route_discounts(db_path: Optional[str] = None) -> int:
+    """
+    基于广佛地铁「自然月满80打8折、满200打5折」官方规则，
+    统一重算全部已完成行程的 original_price 与 discount：
+    - 能识别单次新路线在8折/5折档下实际省下的金额；
+    - 对不符合规则的异常低价/错填金额，不误标为优惠（discount 置 NULL）。
+    """
+    trips = get_all_completed_trips(db_path)
+    if not trips:
+        return 0
+
+    analysis = analyze_trips_fares(trips)
+    per_trip = analysis["per_trip"]
+
+    updated = 0
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        for trip_id, info in per_trip.items():
+            cursor.execute(
+                """
+                UPDATE trips
+                SET original_price = ?, discount = ?
+                WHERE id = ?
+                """,
+                (info["original_price"], info["discount"], trip_id),
+            )
+            updated += cursor.rowcount
+    return updated
+
+
+def get_fare_prediction(
+    entry_station: str,
+    exit_station: str,
+    db_path: Optional[str] = None,
+    target_month: Optional[str] = None,
+) -> Dict[str, Any]:
+    """结合历史路线标准票价与本月累计实付金额，预测本次出站的精确扣费。"""
+    trips = get_all_completed_trips(db_path)
+    return predict_exit_fare(entry_station, exit_station, trips, target_month=target_month)
 
 
 def get_known_stations(
     fallback_stations: List[str],
-    db_path: str = DB_NAME,
+    db_path: Optional[str] = None,
 ) -> List[str]:
     """
     合并历史行程中出现过的站点（按频次降序）与默认兜底站点，
@@ -352,7 +475,7 @@ def get_known_stations(
 
 def bulk_insert_completed_trips(
     records: List[Tuple[str, str, str, str, float]],
-    db_path: str = DB_NAME,
+    db_path: Optional[str] = None,
 ) -> Dict[str, int]:
     """
     批量写入已完成的历史行程（status=1），自动去重并回填原价与优惠。
@@ -381,57 +504,41 @@ def bulk_insert_completed_trips(
                 duplicate_count += 1
 
     updated_discounts = recalculate_route_discounts(db_path)
+    backfilled_routes = backfill_trip_routes(db_path)
     return {
         "inserted": inserted_count,
         "duplicates": duplicate_count,
         "updated_discounts": updated_discounts,
+        "backfilled_routes": backfilled_routes,
     }
 
 
-def get_basic_stats(db_path: str = DB_NAME) -> Dict[str, Any]:
+def get_basic_stats(db_path: Optional[str] = None) -> Dict[str, Any]:
     """
-    汇总第 1 阶段基础统计数据（仅统计已完成行程与首尾站点，不含中间途经站）：
+    汇总统计数据（含最快路线推演的全站经过统计 + 广佛月度阶梯优惠核验）：
     - total_trips: 总乘坐次数
     - total_amount: 累计消费金额
-    - total_discount: 累计优惠省钱金额
-    - endpoint_stats: 各站点的进站次数、出站次数、首尾合计次数
+    - total_discount: 累计优惠省钱金额（已剔除异常录入）
+    - station_stats: 各站点的总经过次数、进站、出站、途经中间站、换乘次数
+    - route_details: 每笔行程的推演最快路线与中间站明细
+    - anomalies: 与广佛阶梯票价规则不符的异常记录列表
     """
-    with get_connection(db_path) as conn:
-        summary = conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total_trips,
-                COALESCE(ROUND(SUM(amount), 2), 0.0) AS total_amount,
-                COALESCE(ROUND(SUM(COALESCE(discount, 0)), 2), 0.0) AS total_discount
-            FROM trips
-            WHERE status = 1
-            """
-        ).fetchone()
+    trips = get_all_completed_trips(db_path)
+    fare_analysis = analyze_trips_fares(trips)
+    station_stats, route_details = compute_station_pass_stats(trips)
 
-        station_rows = conn.execute(
-            """
-            SELECT
-                station,
-                SUM(is_entry) AS entry_count,
-                SUM(is_exit) AS exit_count,
-                COUNT(*) AS total_count
-            FROM (
-                SELECT entry_station AS station, 1 AS is_entry, 0 AS is_exit
-                FROM trips
-                WHERE status = 1 AND entry_station IS NOT NULL
-                UNION ALL
-                SELECT exit_station AS station, 0 AS is_entry, 1 AS is_exit
-                FROM trips
-                WHERE status = 1 AND exit_station IS NOT NULL
-            )
-            GROUP BY station
-            ORDER BY total_count DESC, entry_count DESC, station ASC
-            """
-        ).fetchall()
+    total_trips = len(trips)
+    total_amount = round(sum(float(t["amount"]) for t in trips if t.get("amount") is not None), 2)
+    total_discount = round(
+        sum(float(r["discount"]) for r in fare_analysis["per_trip"].values() if r.get("discount") is not None),
+        2,
+    )
 
     return {
-        "total_trips": int(summary["total_trips"]) if summary else 0,
-        "total_amount": float(summary["total_amount"]) if summary else 0.0,
-        "total_discount": float(summary["total_discount"]) if summary else 0.0,
-        "endpoint_stats": [dict(r) for r in station_rows],
+        "total_trips": total_trips,
+        "total_amount": total_amount,
+        "total_discount": total_discount,
+        "station_stats": station_stats,
+        "route_details": list(reversed(route_details)),
+        "anomalies": fare_analysis["anomalies"],
     }
