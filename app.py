@@ -47,6 +47,7 @@ TRANSFER_OPTIONS = [
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 FMETRO_HOOK_PATH = ASSETS_DIR / "fmetro_hook.png"
 FMETRO_ICON_PATH = ASSETS_DIR / "fmetro_icon.png"
+SKY_BG_PATH = ASSETS_DIR / "sky_station_bg.jpg"
 
 
 @st.cache_data(show_spinner=False)
@@ -58,21 +59,30 @@ def load_fmetro_hook_uri() -> str:
     return f"data:image/png;base64,{encoded}"
 
 
-def render_fmetro_logo_badge(size_class: str = "hero") -> str:
-    """生成佛山地铁白钩红底质感圆角图标 HTML。"""
+@st.cache_data(show_spinner=False)
+def load_sky_bg_uri() -> str:
+    """加载蓝白晴空与水上电车站背景图并转为 Data URI。"""
+    if not SKY_BG_PATH.exists():
+        return ""
+    encoded = base64.b64encode(SKY_BG_PATH.read_bytes()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
+def render_fmetro_logo_badge() -> str:
+    """生成佛山地铁白钩红底圆角图标 HTML。"""
     hook_uri = load_fmetro_hook_uri()
     if not hook_uri:
         return '<div class="fmetro-badge fmetro-badge-fallback">🚇</div>'
     return (
-        f'<div class="fmetro-badge fmetro-badge-{size_class}">'
+        '<div class="fmetro-badge">'
         f'<img src="{hook_uri}" alt="佛山地铁" class="fmetro-hook-img" />'
         "</div>"
     )
 
 
 def render_page_hero(title: str, subtitle: str, badge_text: str, show_logo: bool = True) -> None:
-    """渲染浅色通透毛玻璃风格的页面顶部 Hero 卡片。"""
-    logo_html = render_fmetro_logo_badge("hero") if show_logo else ""
+    """渲染悬浮于蓝白晴空背景上的清透毛玻璃 Hero 卡片。"""
+    logo_html = render_fmetro_logo_badge() if show_logo else ""
     hero_html = (
         '<div class="glass-hero">'
         '<div class="glass-hero-inner">'
@@ -89,7 +99,7 @@ def render_page_hero(title: str, subtitle: str, badge_text: str, show_logo: bool
 
 
 def render_section_header(title: str, tag: str = "") -> None:
-    """渲染清爽毛玻璃分节标题。"""
+    """渲染蓝白风格分节标题。"""
     tag_html = f'<span class="section-tag">{html.escape(tag)}</span>' if tag else ""
     st.markdown(
         '<div class="glass-section-head">'
@@ -103,632 +113,636 @@ def render_section_header(title: str, tag: str = "") -> None:
 
 
 def inject_mobile_css() -> None:
-    """注入浅色通透毛玻璃（Glassmorphism）移动端优先样式，结合佛山地铁白钩标识与清透柔和渐变。"""
-    st.markdown(
-        """
-        <style>
-            :root {
-                --bg-base: #EEF3FA;
-                --glass-bg: rgba(255, 255, 255, 0.64);
-                --glass-bg-strong: rgba(255, 255, 255, 0.78);
-                --glass-border: rgba(255, 255, 255, 0.88);
-                --glass-shadow: 0 10px 30px rgba(31, 45, 92, 0.08);
-                --glass-shadow-sm: 0 4px 16px rgba(31, 45, 92, 0.06);
-                --fmetro-red: #DF2028;
-                --brand-blue: #466DF5;
-                --brand-blue-soft: #6D90FF;
-                --text-main: #1D2433;
-                --text-sub: #5A647B;
-                --text-muted: #848FA6;
-            }
+    """注入蓝白夏日晴空背景 + 毛玻璃内容卡片 + 纯色文字侧边栏样式。"""
+    sky_bg_uri = load_sky_bg_uri()
+    if sky_bg_uri:
+        app_bg_css = (
+            f'background-image: linear-gradient(180deg, rgba(22, 100, 212, 0.10) 0%, '
+            f'rgba(255, 255, 255, 0.06) 50%, rgba(22, 100, 212, 0.08) 100%), url("{sky_bg_uri}");'
+            "background-size: cover;"
+            "background-position: center bottom;"
+            "background-attachment: fixed;"
+            "background-repeat: no-repeat;"
+        )
+    else:
+        app_bg_css = "background: linear-gradient(180deg, #1A73E8 0%, #7CC4FF 55%, #EBF5FF 100%);"
 
-            /* 清爽浅色弥散光底图：让上方毛玻璃卡片呈现真实通透的磨砂层次 */
-            .stApp {
-                background-color: var(--bg-base);
-                background-image:
-                    radial-gradient(circle at 12% 10%, rgba(147, 197, 253, 0.42) 0%, transparent 44%),
-                    radial-gradient(circle at 88% 12%, rgba(254, 205, 211, 0.36) 0%, transparent 42%),
-                    radial-gradient(circle at 78% 76%, rgba(165, 243, 252, 0.34) 0%, transparent 46%),
-                    radial-gradient(circle at 18% 82%, rgba(199, 210, 254, 0.36) 0%, transparent 45%),
-                    linear-gradient(160deg, #F6F9FF 0%, #ECF2FB 52%, #F5F2FA 100%);
-                background-attachment: fixed;
+    st.markdown(
+        f"""
+        <style>
+            :root {{
+                --sky-solid: #1864D4;
+                --sky-accent: #1A73E8;
+                --sky-light: #4DA3FF;
+                --fmetro-red: #DF2028;
+                --glass-bg: rgba(255, 255, 255, 0.78);
+                --glass-bg-strong: rgba(255, 255, 255, 0.88);
+                --glass-border: rgba(255, 255, 255, 0.92);
+                --glass-shadow: 0 10px 28px rgba(13, 66, 148, 0.16);
+                --glass-shadow-sm: 0 4px 16px rgba(13, 66, 148, 0.12);
+                --text-main: #132542;
+                --text-sub: #475D7F;
+                --text-muted: #6C81A3;
+            }}
+
+            /* 主区域：蓝白夏日晴空与水上电车站全屏背景 */
+            .stApp {{
+                background-color: #2B82EB;
+                {app_bg_css}
                 color: var(--text-main);
                 font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-            }
+            }}
 
-            /* 顶部栏半透明毛玻璃 */
-            [data-testid="stHeader"] {
-                background: rgba(246, 249, 255, 0.52) !important;
-                backdrop-filter: blur(18px) saturate(160%);
-                -webkit-backdrop-filter: blur(18px) saturate(160%);
-                border-bottom: 1px solid rgba(255, 255, 255, 0.72);
-            }
+            /* 顶部工具栏半透明融入天空背景 */
+            [data-testid="stHeader"] {{
+                background: rgba(255, 255, 255, 0.28) !important;
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
+                border-bottom: 1px solid rgba(255, 255, 255, 0.45);
+            }}
 
             /* 手机竖屏单手操作容器 */
-            .block-container {
+            .block-container {{
                 max-width: 650px;
                 padding-top: 1.35rem;
                 padding-bottom: 3rem;
                 padding-left: 1.05rem;
                 padding-right: 1.05rem;
-            }
+            }}
 
             /* ==================== 佛山地铁白钩 Logo 徽章 ==================== */
-            .fmetro-badge {
-                position: relative;
+            .fmetro-badge {{
                 display: flex;
                 align-items: center;
                 justify-content: center;
                 flex-shrink: 0;
-                background: linear-gradient(145deg, #EE2E36 0%, #D41922 100%);
-                box-shadow:
-                    0 8px 20px rgba(212, 25, 34, 0.24),
-                    inset 0 1px 1px rgba(255, 255, 255, 0.42);
-                border: 1px solid rgba(255, 255, 255, 0.65);
-            }
-            .fmetro-badge-hero {
-                width: 60px;
-                height: 60px;
-                border-radius: 18px;
-                padding: 10px 8px;
-            }
-            .fmetro-badge-sidebar {
                 width: 58px;
                 height: 58px;
-                border-radius: 17px;
+                border-radius: 16px;
                 padding: 10px 8px;
-                margin: 0 auto 0.65rem auto;
-            }
-            .fmetro-hook-img {
+                background: linear-gradient(145deg, #EE2E36 0%, #D41922 100%);
+                box-shadow: 0 6px 16px rgba(212, 25, 34, 0.24);
+                border: 1px solid rgba(255, 255, 255, 0.72);
+            }}
+            .fmetro-hook-img {{
                 width: 100%;
                 height: auto;
                 display: block;
-                filter: drop-shadow(0 1px 2px rgba(120, 0, 10, 0.25));
-            }
-            .fmetro-badge-fallback {
-                width: 58px;
-                height: 58px;
-                border-radius: 17px;
+            }}
+            .fmetro-badge-fallback {{
                 font-size: 1.6rem;
                 color: #FFFFFF;
-            }
+            }}
 
-            /* ==================== 侧边栏毛玻璃 ==================== */
-            [data-testid="stSidebar"] {
-                background: rgba(255, 255, 255, 0.56) !important;
-                backdrop-filter: blur(26px) saturate(180%);
-                -webkit-backdrop-filter: blur(26px) saturate(180%);
-                border-right: 1px solid rgba(255, 255, 255, 0.85);
-                box-shadow: 6px 0 28px rgba(31, 45, 92, 0.06);
-            }
-            .sidebar-brand-card {
-                background: rgba(255, 255, 255, 0.68);
-                backdrop-filter: blur(18px);
-                -webkit-backdrop-filter: blur(18px);
-                border: 1px solid rgba(255, 255, 255, 0.92);
-                border-radius: 22px;
-                padding: 1.1rem 0.95rem 0.95rem 0.95rem;
-                text-align: center;
-                margin-bottom: 1.1rem;
-                box-shadow: var(--glass-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-            }
-            .sidebar-brand-title {
-                font-size: 1.05rem;
+            /* ==================== 侧边栏：纯色背景 + 纯文本渲染 ==================== */
+            [data-testid="stSidebar"] {{
+                background: var(--sky-solid) !important;
+                background-image: none !important;
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                border-right: none !important;
+                box-shadow: none !important;
+            }}
+            [data-testid="stSidebar"] *,
+            [data-testid="stSidebar"] label,
+            [data-testid="stSidebar"] p,
+            [data-testid="stSidebar"] span {{
+                color: #FFFFFF !important;
+            }}
+            [data-testid="stSidebar"] button[kind="header"],
+            [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] svg {{
+                color: #FFFFFF !important;
+                fill: #FFFFFF !important;
+            }}
+
+            .sidebar-pure-header {{
+                padding: 0.4rem 0.2rem 1rem 0.2rem;
+                margin-bottom: 1rem;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.24);
+            }}
+            .sidebar-pure-title {{
+                font-size: 1.18rem;
                 font-weight: 800;
-                color: var(--text-main);
-                letter-spacing: 0.02em;
-                margin-bottom: 0.18rem;
-            }
-            .sidebar-brand-sub {
-                font-size: 0.74rem;
-                color: var(--text-muted);
-                letter-spacing: 0.06em;
-            }
-            .sidebar-footer-note {
-                margin-top: 1.4rem;
-                padding: 0.75rem 0.85rem;
-                border-radius: 16px;
-                background: rgba(255, 255, 255, 0.54);
-                border: 1px solid rgba(255, 255, 255, 0.85);
-                font-size: 0.76rem;
-                color: var(--text-sub);
-                line-height: 1.55;
-                text-align: center;
-            }
+                color: #FFFFFF;
+                letter-spacing: 0.04em;
+                margin: 0 0 0.25rem 0;
+            }}
+            .sidebar-pure-sub {{
+                font-size: 0.8rem;
+                color: rgba(255, 255, 255, 0.78) !important;
+                margin: 0;
+                line-height: 1.4;
+            }}
+            .sidebar-pure-footer {{
+                margin-top: 1.8rem;
+                padding-top: 0.9rem;
+                border-top: 1px solid rgba(255, 255, 255, 0.24);
+                font-size: 0.78rem;
+                color: rgba(255, 255, 255, 0.76) !important;
+                line-height: 1.6;
+            }}
 
-            /* 侧边栏导航胶囊 */
-            [data-testid="stSidebar"] div[role="radiogroup"] {
-                gap: 0.45rem;
-            }
-            [data-testid="stSidebar"] div[role="radiogroup"] > label {
-                background: rgba(255, 255, 255, 0.44);
-                border: 1px solid rgba(255, 255, 255, 0.75);
-                border-radius: 14px;
-                padding: 0.65rem 0.95rem !important;
+            /* 侧边栏导航：极简纯文本行，无卡片边框与阴影 */
+            [data-testid="stSidebar"] .stRadio > label {{
+                font-size: 0.76rem !important;
+                letter-spacing: 0.08em;
+                opacity: 0.72;
+                margin-bottom: 0.35rem !important;
+            }}
+            [data-testid="stSidebar"] div[role="radiogroup"] {{
+                gap: 0.15rem;
+            }}
+            [data-testid="stSidebar"] div[role="radiogroup"] > label {{
+                background: transparent !important;
+                border: none !important;
+                border-left: 3px solid transparent !important;
+                border-radius: 0 !important;
+                padding: 0.58rem 0.75rem !important;
                 margin: 0 !important;
-                transition: all 0.2s ease;
+                box-shadow: none !important;
+                transition: background 0.16s ease, border-color 0.16s ease;
                 cursor: pointer;
-            }
-            [data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
-                background: rgba(255, 255, 255, 0.78);
-                transform: translateX(2px);
-            }
-            [data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
-                background: rgba(255, 255, 255, 0.92);
-                border: 1px solid rgba(70, 109, 245, 0.32);
-                border-left: 3.5px solid var(--fmetro-red);
-                box-shadow: 0 6px 18px rgba(31, 45, 92, 0.08);
-            }
-            [data-testid="stSidebar"] div[role="radiogroup"] > label > div:first-child {
+            }}
+            [data-testid="stSidebar"] div[role="radiogroup"] > label:hover {{
+                background: rgba(255, 255, 255, 0.10) !important;
+            }}
+            [data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {{
+                background: rgba(255, 255, 255, 0.16) !important;
+                border-left: 3px solid #FFFFFF !important;
+            }}
+            [data-testid="stSidebar"] div[role="radiogroup"] > label > div:first-child {{
                 display: none;
-            }
-            [data-testid="stSidebar"] div[role="radiogroup"] > label p {
-                font-size: 0.95rem !important;
-                font-weight: 600 !important;
-                color: var(--text-main) !important;
-            }
+            }}
+            [data-testid="stSidebar"] div[role="radiogroup"] > label p {{
+                font-size: 0.98rem !important;
+                font-weight: 500 !important;
+                color: rgba(255, 255, 255, 0.84) !important;
+            }}
+            [data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) p {{
+                font-weight: 700 !important;
+                color: #FFFFFF !important;
+            }}
 
             /* ==================== 顶部毛玻璃 Hero 卡片 ==================== */
-            .glass-hero {
+            .glass-hero {{
                 background: var(--glass-bg);
-                backdrop-filter: blur(24px) saturate(180%);
-                -webkit-backdrop-filter: blur(24px) saturate(180%);
+                backdrop-filter: blur(18px) saturate(160%);
+                -webkit-backdrop-filter: blur(18px) saturate(160%);
                 border: 1px solid var(--glass-border);
-                border-radius: 24px;
-                padding: 1.15rem 1.25rem;
-                margin-bottom: 1.2rem;
-                box-shadow:
-                    var(--glass-shadow),
-                    inset 0 1px 0 rgba(255, 255, 255, 0.96);
-            }
-            .glass-hero-inner {
+                border-radius: 20px;
+                padding: 1.1rem 1.25rem;
+                margin-bottom: 1.15rem;
+                box-shadow: var(--glass-shadow);
+            }}
+            .glass-hero-inner {{
                 display: flex;
                 align-items: center;
                 gap: 0.95rem;
-            }
-            .glass-hero-text {
+            }}
+            .glass-hero-text {{
                 min-width: 0;
-            }
-            .glass-kicker {
+            }}
+            .glass-kicker {{
                 display: inline-flex;
                 align-items: center;
-                gap: 0.38rem;
-                padding: 0.16rem 0.6rem;
+                gap: 0.36rem;
+                padding: 0.14rem 0.58rem;
                 border-radius: 999px;
-                background: rgba(255, 255, 255, 0.72);
-                border: 1px solid rgba(223, 32, 40, 0.18);
-                color: #B91C1C;
+                background: rgba(24, 100, 212, 0.10);
+                border: 1px solid rgba(24, 100, 212, 0.20);
+                color: var(--sky-solid);
                 font-size: 0.73rem;
                 font-weight: 700;
-                letter-spacing: 0.02em;
-                margin-bottom: 0.36rem;
-            }
-            .kicker-dot {
+                margin-bottom: 0.34rem;
+            }}
+            .kicker-dot {{
                 width: 6px;
                 height: 6px;
                 border-radius: 50%;
                 background: var(--fmetro-red);
                 display: inline-block;
-            }
-            .glass-title {
+            }}
+            .glass-title {{
                 margin: 0 !important;
                 padding: 0 !important;
-                font-size: 1.46rem !important;
+                font-size: 1.44rem !important;
                 font-weight: 800 !important;
                 line-height: 1.25 !important;
                 color: var(--text-main) !important;
-                letter-spacing: -0.01em;
-            }
-            .glass-subtitle {
-                margin: 0.28rem 0 0 0 !important;
+            }}
+            .glass-subtitle {{
+                margin: 0.26rem 0 0 0 !important;
                 font-size: 0.84rem !important;
                 color: var(--text-sub) !important;
                 line-height: 1.45 !important;
-            }
+            }}
 
             /* ==================== 分节标题 ==================== */
-            .glass-section-head {
+            .glass-section-head {{
                 display: flex;
                 align-items: center;
                 gap: 0.5rem;
-                margin: 1.25rem 0 0.75rem 0;
-            }
-            .section-bar {
+                margin: 1.25rem 0 0.72rem 0;
+                padding: 0.42rem 0.82rem;
+                border-radius: 12px;
+                background: rgba(255, 255, 255, 0.76);
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
+                border: 1px solid rgba(255, 255, 255, 0.90);
+                box-shadow: var(--glass-shadow-sm);
+            }}
+            .section-bar {{
                 width: 4px;
-                height: 16px;
+                height: 15px;
                 border-radius: 999px;
-                background: linear-gradient(180deg, #DF2028 0%, #466DF5 100%);
+                background: var(--sky-solid);
                 flex-shrink: 0;
-            }
-            .section-title {
-                font-size: 1.02rem;
+            }}
+            .section-title {{
+                font-size: 0.98rem;
                 font-weight: 700;
                 color: var(--text-main);
                 white-space: nowrap;
-            }
-            .section-tag {
+            }}
+            .section-tag {{
                 font-size: 0.72rem;
                 font-weight: 600;
-                color: var(--brand-blue);
-                background: rgba(255, 255, 255, 0.72);
-                border: 1px solid rgba(70, 109, 245, 0.22);
+                color: var(--sky-solid);
+                background: rgba(24, 100, 212, 0.10);
                 border-radius: 999px;
                 padding: 0.08rem 0.52rem;
                 white-space: nowrap;
-            }
-            .section-line {
+            }}
+            .section-line {{
                 flex: 1;
-                height: 1px;
-                background: linear-gradient(90deg, rgba(148, 163, 184, 0.32) 0%, transparent 100%);
-            }
+            }}
 
-            /* ==================== 按钮样式：通透磨砂 + 清爽主色 ==================== */
-            div.stButton > button {
-                min-height: 3.15rem;
-                font-size: 1.01rem;
+            /* ==================== 按钮样式：晴空蓝主按钮 + 白磨砂次按钮 ==================== */
+            div.stButton > button {{
+                min-height: 3.1rem;
+                font-size: 1rem;
                 font-weight: 700;
-                border-radius: 16px;
-                transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+                border-radius: 14px;
+                transition: transform 0.16s ease, box-shadow 0.18s ease, background 0.18s ease;
                 font-variant-numeric: tabular-nums;
-            }
-            div.stButton > button:active {
+            }}
+            div.stButton > button:active {{
                 transform: translateY(1px) scale(0.99);
-            }
-
-            /* 主按钮：清透晴空蓝毛玻璃渐变 */
+            }}
             div.stButton > button[kind="primary"],
-            div.stButton > button[data-testid="stBaseButton-primary"] {
-                background: linear-gradient(135deg, #4368F5 0%, #648BFF 100%) !important;
+            div.stButton > button[data-testid="stBaseButton-primary"] {{
+                background: var(--sky-solid) !important;
                 color: #FFFFFF !important;
-                border: 1px solid rgba(255, 255, 255, 0.55) !important;
-                box-shadow:
-                    0 8px 22px rgba(67, 104, 245, 0.28),
-                    inset 0 1px 0 rgba(255, 255, 255, 0.36) !important;
-            }
+                border: 1px solid rgba(255, 255, 255, 0.45) !important;
+                box-shadow: 0 8px 20px rgba(24, 100, 212, 0.30) !important;
+            }}
             div.stButton > button[kind="primary"]:hover,
-            div.stButton > button[data-testid="stBaseButton-primary"]:hover {
-                transform: translateY(-1.5px);
-                box-shadow:
-                    0 12px 26px rgba(67, 104, 245, 0.34),
-                    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
-            }
-
-            /* 次按钮：纯白半透明亚克力毛玻璃 */
+            div.stButton > button[data-testid="stBaseButton-primary"]:hover {{
+                background: #1456BA !important;
+                transform: translateY(-1px);
+                box-shadow: 0 10px 24px rgba(24, 100, 212, 0.36) !important;
+            }}
             div.stButton > button[kind="secondary"],
-            div.stButton > button[data-testid="stBaseButton-secondary"] {
-                background: rgba(255, 255, 255, 0.68) !important;
-                backdrop-filter: blur(16px) saturate(160%);
-                -webkit-backdrop-filter: blur(16px) saturate(160%);
+            div.stButton > button[data-testid="stBaseButton-secondary"] {{
+                background: rgba(255, 255, 255, 0.82) !important;
+                backdrop-filter: blur(14px);
+                -webkit-backdrop-filter: blur(14px);
                 color: var(--text-main) !important;
-                border: 1px solid rgba(255, 255, 255, 0.92) !important;
-                box-shadow: var(--glass-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-            }
+                border: 1px solid rgba(255, 255, 255, 0.94) !important;
+                box-shadow: var(--glass-shadow-sm);
+            }}
             div.stButton > button[kind="secondary"]:hover,
-            div.stButton > button[data-testid="stBaseButton-secondary"]:hover {
-                transform: translateY(-1.5px);
-                background: rgba(255, 255, 255, 0.88) !important;
-                border-color: rgba(70, 109, 245, 0.35) !important;
-                box-shadow: 0 8px 20px rgba(31, 45, 92, 0.1);
-            }
+            div.stButton > button[data-testid="stBaseButton-secondary"]:hover {{
+                background: rgba(255, 255, 255, 0.95) !important;
+                border-color: rgba(24, 100, 212, 0.42) !important;
+                transform: translateY(-1px);
+            }}
 
-            /* ==================== 进行中行程：通透蓝玻璃通行卡 ==================== */
-            @keyframes pulseRing {
-                0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(110, 231, 183, 0.75); }
-                50% { opacity: 0.85; box-shadow: 0 0 0 6px rgba(110, 231, 183, 0); }
-            }
-            .active-trip-card {
+            /* ==================== 进行中行程：蓝白晴空通行卡 ==================== */
+            @keyframes pulseRing {{
+                0%, 100% {{ opacity: 1; box-shadow: 0 0 0 0 rgba(134, 239, 172, 0.78); }}
+                50% {{ opacity: 0.85; box-shadow: 0 0 0 6px rgba(134, 239, 172, 0); }}
+            }}
+            .active-trip-card {{
                 position: relative;
                 overflow: hidden;
-                background: linear-gradient(135deg, rgba(59, 104, 246, 0.86) 0%, rgba(96, 146, 255, 0.82) 55%, rgba(124, 178, 255, 0.84) 100%);
-                backdrop-filter: blur(22px) saturate(180%);
-                -webkit-backdrop-filter: blur(22px) saturate(180%);
+                background: rgba(24, 100, 212, 0.88);
+                backdrop-filter: blur(18px);
+                -webkit-backdrop-filter: blur(18px);
                 color: #FFFFFF;
-                padding: 1.25rem 1.3rem;
-                border-radius: 24px;
+                padding: 1.2rem 1.3rem;
+                border-radius: 20px;
                 margin-bottom: 1rem;
                 border: 1px solid rgba(255, 255, 255, 0.62);
-                box-shadow:
-                    0 14px 32px rgba(67, 104, 245, 0.24),
-                    inset 0 1px 0 rgba(255, 255, 255, 0.45);
-            }
-            .active-trip-watermark {
+                box-shadow: 0 12px 28px rgba(13, 66, 148, 0.26);
+            }}
+            .active-trip-watermark {{
                 position: absolute;
                 right: 14px;
                 bottom: 10px;
-                width: 112px;
+                width: 108px;
                 opacity: 0.16;
                 pointer-events: none;
                 user-select: none;
-            }
-            .active-status-pill {
+            }}
+            .active-status-pill {{
                 display: inline-flex;
                 align-items: center;
-                gap: 0.42rem;
-                padding: 0.18rem 0.65rem;
+                gap: 0.4rem;
+                padding: 0.16rem 0.62rem;
                 border-radius: 999px;
-                background: rgba(255, 255, 255, 0.2);
-                border: 1px solid rgba(255, 255, 255, 0.4);
+                background: rgba(255, 255, 255, 0.20);
+                border: 1px solid rgba(255, 255, 255, 0.38);
                 font-size: 0.74rem;
                 font-weight: 700;
                 color: #FFFFFF;
-                margin-bottom: 0.6rem;
-            }
-            .live-dot {
+                margin-bottom: 0.58rem;
+            }}
+            .live-dot {{
                 width: 8px;
                 height: 8px;
                 border-radius: 50%;
-                background: #6EE7B7;
+                background: #86EFAC;
                 animation: pulseRing 1.8s infinite;
                 display: inline-block;
-            }
-            .active-trip-title {
-                font-size: 1.32rem;
+            }}
+            .active-trip-title {{
+                font-size: 1.3rem;
                 font-weight: 800;
-                margin-bottom: 0.5rem;
+                margin-bottom: 0.48rem;
                 line-height: 1.35;
                 position: relative;
                 z-index: 1;
-            }
-            .active-route-arrow {
+            }}
+            .active-route-arrow {{
                 opacity: 0.85;
-                margin: 0 0.35rem;
-            }
-            .active-trip-meta {
+                margin: 0 0.32rem;
+            }}
+            .active-trip-meta {{
                 display: flex;
                 flex-wrap: wrap;
                 gap: 0.45rem 1.2rem;
                 font-size: 0.88rem;
-                color: rgba(255, 255, 255, 0.92);
+                color: rgba(255, 255, 255, 0.94);
                 line-height: 1.5;
                 font-variant-numeric: tabular-nums;
                 position: relative;
                 z-index: 1;
-            }
-            .active-elapsed-highlight {
+            }}
+            .active-elapsed-highlight {{
                 color: #FFFFFF;
                 font-weight: 800;
-                font-size: 0.96rem;
+                font-size: 0.95rem;
                 text-decoration: underline;
                 text-underline-offset: 3px;
                 text-decoration-color: rgba(255, 255, 255, 0.55);
-            }
+            }}
 
             /* ==================== 快捷金额提示标签 ==================== */
-            .quick-pay-label {
-                display: flex;
+            .quick-pay-label {{
+                display: inline-flex;
                 align-items: center;
-                gap: 0.38rem;
-                font-size: 0.88rem;
+                gap: 0.36rem;
+                font-size: 0.86rem;
                 font-weight: 700;
-                color: #2B4596;
-                margin-top: 0.85rem;
+                color: var(--sky-solid);
+                background: rgba(255, 255, 255, 0.82);
+                backdrop-filter: blur(10px);
+                border: 1px solid rgba(255, 255, 255, 0.92);
+                border-radius: 10px;
+                padding: 0.28rem 0.68rem;
+                margin-top: 0.8rem;
                 margin-bottom: 0.45rem;
-            }
+                box-shadow: var(--glass-shadow-sm);
+            }}
 
-            /* ==================== 最近记录：清透毛玻璃车票卡 ==================== */
-            .history-card {
-                background: rgba(255, 255, 255, 0.66);
-                backdrop-filter: blur(18px) saturate(170%);
-                -webkit-backdrop-filter: blur(18px) saturate(170%);
-                border: 1px solid rgba(255, 255, 255, 0.9);
-                border-left: 3.5px solid var(--brand-blue);
-                border-radius: 18px;
-                padding: 0.85rem 1.05rem;
-                margin-bottom: 0.6rem;
-                box-shadow: var(--glass-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-                transition: transform 0.18s ease, background 0.2s ease, box-shadow 0.2s ease;
-            }
-            .history-card:hover {
+            /* ==================== 最近记录：清透白磨砂车票卡 ==================== */
+            .history-card {{
+                background: rgba(255, 255, 255, 0.82);
+                backdrop-filter: blur(16px);
+                -webkit-backdrop-filter: blur(16px);
+                border: 1px solid rgba(255, 255, 255, 0.94);
+                border-left: 3.5px solid var(--sky-solid);
+                border-radius: 16px;
+                padding: 0.82rem 1rem;
+                margin-bottom: 0.58rem;
+                box-shadow: var(--glass-shadow-sm);
+                transition: transform 0.16s ease, background 0.18s ease;
+            }}
+            .history-card:hover {{
                 transform: translateY(-1px);
-                background: rgba(255, 255, 255, 0.84);
-                box-shadow: var(--glass-shadow);
-            }
-            .history-top-row {
+                background: rgba(255, 255, 255, 0.94);
+            }}
+            .history-top-row {{
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: 0.6rem;
-            }
-            .history-route {
+            }}
+            .history-route {{
                 font-size: 0.98rem;
                 font-weight: 700;
                 color: var(--text-main);
                 display: flex;
                 align-items: center;
                 flex-wrap: wrap;
-                gap: 0.25rem;
-            }
-            .history-arrow {
-                color: var(--fmetro-red);
+                gap: 0.24rem;
+            }}
+            .history-arrow {{
+                color: var(--sky-solid);
                 font-weight: 700;
                 font-size: 0.9rem;
-                margin: 0 0.18rem;
-            }
-            .history-amount {
+                margin: 0 0.16rem;
+            }}
+            .history-amount {{
                 font-size: 1.04rem;
                 font-weight: 800;
-                color: var(--brand-blue);
+                color: var(--sky-solid);
                 font-variant-numeric: tabular-nums;
                 white-space: nowrap;
-            }
-            .history-meta {
+            }}
+            .history-meta {{
                 color: var(--text-muted);
                 font-size: 0.8rem;
-                margin-top: 0.34rem;
+                margin-top: 0.32rem;
                 font-variant-numeric: tabular-nums;
-            }
+            }}
 
             /* 优惠与异常徽章 */
-            .discount-badge {
+            .discount-badge {{
                 display: inline-flex;
                 align-items: center;
-                background: rgba(220, 252, 231, 0.86);
-                border: 1px solid rgba(34, 197, 94, 0.26);
+                background: #DCFCE7;
                 color: #15803D;
                 font-size: 0.72rem;
                 font-weight: 700;
-                padding: 0.08rem 0.48rem;
+                padding: 0.08rem 0.46rem;
                 border-radius: 999px;
-                margin-left: 0.25rem;
-            }
-            .anomaly-badge {
+                margin-left: 0.24rem;
+            }}
+            .anomaly-badge {{
                 display: inline-flex;
                 align-items: center;
-                background: rgba(254, 243, 199, 0.9);
-                border: 1px solid rgba(245, 158, 11, 0.3);
+                background: #FEF3C7;
                 color: #B45309;
                 font-size: 0.72rem;
                 font-weight: 700;
-                padding: 0.08rem 0.48rem;
+                padding: 0.08rem 0.46rem;
                 border-radius: 999px;
-                margin-left: 0.25rem;
-            }
+                margin-left: 0.24rem;
+            }}
 
-            /* ==================== 最快路线推演毛玻璃盒 ==================== */
-            .route-preview-box {
-                background: rgba(255, 255, 255, 0.66);
-                backdrop-filter: blur(18px) saturate(170%);
-                -webkit-backdrop-filter: blur(18px) saturate(170%);
-                border: 1px solid rgba(255, 255, 255, 0.92);
-                border-radius: 18px;
-                padding: 0.9rem 1.05rem;
+            /* ==================== 最快路线推演盒 ==================== */
+            .route-preview-box {{
+                background: rgba(255, 255, 255, 0.82);
+                backdrop-filter: blur(16px);
+                -webkit-backdrop-filter: blur(16px);
+                border: 1px solid rgba(255, 255, 255, 0.94);
+                border-radius: 16px;
+                padding: 0.88rem 1rem;
                 margin: 0.6rem 0 0.85rem 0;
                 font-size: 0.86rem;
                 color: var(--text-main);
                 line-height: 1.62;
-                box-shadow: var(--glass-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-            }
-            .route-preview-title {
+                box-shadow: var(--glass-shadow-sm);
+            }}
+            .route-preview-title {{
                 display: flex;
                 align-items: center;
                 flex-wrap: wrap;
                 gap: 0.35rem;
-                margin-bottom: 0.35rem;
+                margin-bottom: 0.34rem;
                 font-weight: 700;
                 color: var(--text-main);
-            }
-            .route-line-chip {
+            }}
+            .route-line-chip {{
                 display: inline-block;
-                padding: 0.08rem 0.55rem;
+                padding: 0.08rem 0.54rem;
                 border-radius: 999px;
-                background: rgba(70, 109, 245, 0.12);
-                border: 1px solid rgba(70, 109, 245, 0.22);
-                color: #2B4596;
+                background: rgba(24, 100, 212, 0.12);
+                border: 1px solid rgba(24, 100, 212, 0.22);
+                color: var(--sky-solid);
                 font-size: 0.78rem;
                 font-weight: 700;
-            }
-            .route-stats-row {
+            }}
+            .route-stats-row {{
                 color: var(--text-sub);
                 font-size: 0.84rem;
-            }
-            .route-stats-row strong {
+            }}
+            .route-stats-row strong {{
                 color: var(--text-main);
-            }
-            .route-mid-stations {
-                margin-top: 0.38rem;
-                padding-top: 0.38rem;
-                border-top: 1px dashed rgba(148, 163, 184, 0.35);
+            }}
+            .route-mid-stations {{
+                margin-top: 0.36rem;
+                padding-top: 0.36rem;
+                border-top: 1px dashed rgba(24, 100, 212, 0.22);
                 font-size: 0.79rem;
                 color: var(--text-muted);
-            }
+            }}
 
             /* ==================== 数据指标卡片 (st.metric) ==================== */
-            [data-testid="stMetric"] {
-                background: rgba(255, 255, 255, 0.68);
-                backdrop-filter: blur(18px) saturate(170%);
-                -webkit-backdrop-filter: blur(18px) saturate(170%);
-                border: 1px solid rgba(255, 255, 255, 0.92);
-                border-radius: 20px;
-                padding: 0.95rem 1rem !important;
-                box-shadow: var(--glass-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-            }
-            [data-testid="stMetricLabel"] {
+            [data-testid="stMetric"] {{
+                background: rgba(255, 255, 255, 0.82);
+                backdrop-filter: blur(16px);
+                -webkit-backdrop-filter: blur(16px);
+                border: 1px solid rgba(255, 255, 255, 0.94);
+                border-radius: 18px;
+                padding: 0.92rem 1rem !important;
+                box-shadow: var(--glass-shadow-sm);
+            }}
+            [data-testid="stMetricLabel"] {{
                 color: var(--text-sub) !important;
                 font-size: 0.82rem !important;
                 font-weight: 600 !important;
-            }
-            [data-testid="stMetricValue"] {
+            }}
+            [data-testid="stMetricValue"] {{
                 color: var(--text-main) !important;
-                font-size: 1.46rem !important;
+                font-size: 1.44rem !important;
                 font-weight: 800 !important;
                 font-variant-numeric: tabular-nums;
-            }
+            }}
 
-            /* ==================== 表单输入控件毛玻璃化 ==================== */
+            /* ==================== 表单输入控件清晰可读 ==================== */
             .stSelectbox label,
             .stMultiSelect label,
             .stNumberInput label,
-            .stFileUploader label {
-                color: var(--text-sub) !important;
-                font-weight: 600 !important;
-                font-size: 0.88rem !important;
-            }
-            [data-baseweb="select"] > div,
-            [data-testid="stNumberInputContainer"] {
-                background-color: rgba(255, 255, 255, 0.76) !important;
-                backdrop-filter: blur(14px);
-                border: 1px solid rgba(255, 255, 255, 0.94) !important;
-                border-radius: 15px !important;
+            .stFileUploader label {{
+                display: inline-block;
+                background: rgba(255, 255, 255, 0.76);
+                padding: 0.16rem 0.56rem;
+                border-radius: 8px;
                 color: var(--text-main) !important;
-                box-shadow: 0 3px 12px rgba(31, 45, 92, 0.05);
-            }
+                font-weight: 700 !important;
+                font-size: 0.86rem !important;
+                margin-bottom: 0.28rem !important;
+            }}
+            [data-baseweb="select"] > div,
+            [data-testid="stNumberInputContainer"] {{
+                background-color: rgba(255, 255, 255, 0.88) !important;
+                backdrop-filter: blur(12px);
+                border: 1px solid rgba(255, 255, 255, 0.96) !important;
+                border-radius: 14px !important;
+                color: var(--text-main) !important;
+                box-shadow: var(--glass-shadow-sm);
+            }}
             [data-baseweb="select"] > div:focus-within,
-            [data-testid="stNumberInputContainer"]:focus-within {
-                border-color: rgba(70, 109, 245, 0.55) !important;
-                box-shadow: 0 0 0 3px rgba(70, 109, 245, 0.14) !important;
-            }
-            [data-baseweb="tag"] {
-                background: rgba(70, 109, 245, 0.12) !important;
-                border: 1px solid rgba(70, 109, 245, 0.25) !important;
+            [data-testid="stNumberInputContainer"]:focus-within {{
+                border-color: var(--sky-solid) !important;
+                box-shadow: 0 0 0 3px rgba(24, 100, 212, 0.18) !important;
+            }}
+            [data-baseweb="tag"] {{
+                background: rgba(24, 100, 212, 0.12) !important;
+                border: 1px solid rgba(24, 100, 212, 0.24) !important;
                 border-radius: 999px !important;
-                color: #2B4596 !important;
-            }
+                color: var(--sky-solid) !important;
+            }}
 
             /* 文件上传区 */
-            [data-testid="stFileUploaderDropzone"] {
-                background: rgba(255, 255, 255, 0.64) !important;
-                backdrop-filter: blur(16px);
-                border: 1.5px dashed rgba(70, 109, 245, 0.35) !important;
-                border-radius: 20px !important;
+            [data-testid="stFileUploaderDropzone"] {{
+                background: rgba(255, 255, 255, 0.80) !important;
+                backdrop-filter: blur(14px);
+                border: 1.5px dashed rgba(24, 100, 212, 0.42) !important;
+                border-radius: 18px !important;
                 padding: 1.2rem !important;
-            }
-            [data-testid="stFileUploaderDropzone"]:hover {
-                border-color: var(--brand-blue) !important;
-                background: rgba(255, 255, 255, 0.82) !important;
-            }
+            }}
+            [data-testid="stFileUploaderDropzone"]:hover {{
+                border-color: var(--sky-solid) !important;
+                background: rgba(255, 255, 255, 0.92) !important;
+            }}
 
             /* 折叠面板与数据表格 */
-            [data-testid="stExpander"] {
-                background: rgba(255, 255, 255, 0.64);
-                backdrop-filter: blur(16px);
-                border: 1px solid rgba(255, 255, 255, 0.9) !important;
-                border-radius: 18px !important;
+            [data-testid="stExpander"] {{
+                background: rgba(255, 255, 255, 0.82);
+                backdrop-filter: blur(14px);
+                border: 1px solid rgba(255, 255, 255, 0.94) !important;
+                border-radius: 16px !important;
                 box-shadow: var(--glass-shadow-sm);
                 overflow: hidden;
-            }
-            [data-testid="stDataFrame"] {
-                border: 1px solid rgba(255, 255, 255, 0.92);
-                border-radius: 18px;
+            }}
+            [data-testid="stDataFrame"] {{
+                background: rgba(255, 255, 255, 0.90);
+                border: 1px solid rgba(255, 255, 255, 0.96);
+                border-radius: 16px;
                 overflow: hidden;
                 box-shadow: var(--glass-shadow-sm);
-            }
+            }}
 
             /* 分割线 */
-            hr {
+            hr {{
                 border: none !important;
                 height: 1px !important;
-                background: linear-gradient(90deg, transparent 0%, rgba(148, 163, 184, 0.32) 50%, transparent 100%) !important;
-                margin: 1.2rem 0 !important;
-            }
+                background: rgba(255, 255, 255, 0.65) !important;
+                margin: 1.15rem 0 !important;
+            }}
 
             /* 提示框 */
-            [data-testid="stAlert"] {
-                border-radius: 16px !important;
+            [data-testid="stAlert"] {{
+                border-radius: 14px !important;
                 backdrop-filter: blur(12px);
-            }
+            }}
 
-            #MainMenu { visibility: hidden; }
-            footer { visibility: hidden; }
+            #MainMenu {{ visibility: hidden; }}
+            footer {{ visibility: hidden; }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -849,7 +863,7 @@ def render_exit_view(current_trip: dict) -> None:
     entry_time = current_trip["entry_time"]
     elapsed_text = format_elapsed_time(entry_time)
 
-    # 1. 醒目展示当前行程与已耗时（通透蓝毛玻璃卡 + 佛山地铁白钩水印）
+    # 1. 醒目展示当前行程与已耗时（蓝白晴空通行卡 + 佛山地铁白钩水印）
     hook_uri = load_fmetro_hook_uri()
     watermark_html = f'<img src="{hook_uri}" alt="" class="active-trip-watermark" />' if hook_uri else ""
     active_card_html = (
@@ -904,7 +918,7 @@ def render_exit_view(current_trip: dict) -> None:
         mid_stations = route_info["intermediate_stations"]
         mid_cnt = len(mid_stations)
         mid_preview = " → ".join(mid_stations) if mid_stations else "无"
-        lines_chips = '<span style="color:#848FA6;margin:0 0.12rem;">→</span>'.join(
+        lines_chips = '<span style="color:#6C81A3;margin:0 0.12rem;">→</span>'.join(
             f'<span class="route-line-chip">{html.escape(line)}</span>' for line in route_info["lines"]
         )
         route_html = (
@@ -1142,13 +1156,11 @@ def render_import_view() -> None:
 
 
 def render_sidebar_brand() -> None:
-    """在侧边栏顶部渲染佛山地铁白钩 Logo 品牌名片。"""
-    logo_badge = render_fmetro_logo_badge("sidebar")
+    """在侧边栏顶部渲染极简纯色 + 纯文本品牌标题。"""
     st.sidebar.markdown(
-        '<div class="sidebar-brand-card">'
-        f"{logo_badge}"
-        '<div class="sidebar-brand-title">广佛地铁记录仪</div>'
-        '<div class="sidebar-brand-sub">个人出行打卡 · 阶梯优惠核算</div>'
+        '<div class="sidebar-pure-header">'
+        '<div class="sidebar-pure-title">广佛地铁记录仪</div>'
+        '<div class="sidebar-pure-sub">个人出行打卡 · 月度阶梯优惠核算</div>'
         "</div>",
         unsafe_allow_html=True,
     )
@@ -1168,17 +1180,17 @@ def main() -> None:
     render_sidebar_brand()
     page = st.sidebar.radio(
         "功能导航",
-        options=["🚇 进入打卡", "📊 统计数据", "📄 导入 PDF"],
+        options=["进入打卡", "统计数据", "导入 PDF"],
         index=0,
     )
     st.sidebar.markdown(
-        '<div class="sidebar-footer-note">广佛地铁月度阶梯优惠<br/>满 80 打 8 折 · 满 200 打 5 折</div>',
+        '<div class="sidebar-pure-footer">广佛地铁月度阶梯优惠<br/>满 80 打 8 折 · 满 200 打 5 折</div>',
         unsafe_allow_html=True,
     )
 
-    if page == "🚇 进入打卡":
+    if page == "进入打卡":
         render_checkin_page()
-    elif page == "📊 统计数据":
+    elif page == "统计数据":
         render_stats_view()
     else:
         render_import_view()
